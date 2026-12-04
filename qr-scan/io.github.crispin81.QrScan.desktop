@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Scan QR Code
+Comment=Read a QR code with the rear camera and copy it
+Exec=qr-scan
+Icon=camera-app
+Terminal=false
+Categories=Utility;
+StartupWMClass=io.github.crispin81.QrScan

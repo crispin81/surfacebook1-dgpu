@@ -12,6 +12,9 @@ linux-surface kernel**.
   (plus a plain Waybar-style status script).
 - Optional: the **front camera as an ordinary webcam** for OBS, browsers and
   video calls (see [below](#front-camera-as-a-webcam-optional)).
+- Optional: **touchscreen, Surface Pen and rear camera** without the
+  linux-surface kernel, **auto-rotation** on the base or off it, and a touch
+  **QR code scanner** for the rear camera.
 
 > **Experimental.** This pokes firmware methods and PCIe root port registers.
 > It works reliably on the machine it was developed on, but during
@@ -187,6 +190,55 @@ Don't pick "Built-in Front Camera" (the PipeWire/libcamera entry): while the
 virtual webcam is in use, the relay holds the real camera. OBS's V4L2 source
 logs "select timed out" many times a second while it streams; that's
 harmless. `uninstall.sh` removes the webcam setup too.
+
+### Touchscreen, pen and rear camera without linux-surface (optional)
+
+The linux-surface kernel has all of this built in; skip this section if you
+run it. On another kernel (tested on Omarchy's 7.2), `touch-camera/` adds
+only the pieces needed:
+
+- **Touch and pen**: linux-surface's IPTS driver as a DKMS module, plus
+  `iptsd`, which turns its raw data into a touchscreen and a pen.
+- **Rear camera**: the kernel's own `ov8865` driver with linux-surface's two
+  stream fixes, as DKMS. Without them it sends one frame and stalls.
+- `iommu=pt` on the kernel command line (via Limine's
+  `/etc/limine-entry-tool.d/`), which both need.
+
+```sh
+sudo ./touch-camera/install.sh   # then reboot
+```
+
+The modules build only for kernels whose name ends in `-omarchy`; edit the
+loop in the script for another kernel. The sources are for 7.2: on a kernel
+major bump, refresh `ipts/` and `ov8865/ov8865.c` from linux-surface's
+`patches/<version>`.
+
+### Auto-rotation (optional, Hyprland)
+
+`rotate/` rotates the screen, touchscreen and pen together when you turn the
+screen, on the keyboard base or off it (the accelerometer is in the screen
+half). It reads the sensor twice a second and rotates once the new way up has
+held for a second; lying flat keeps the current rotation. Touch and pen are
+also tied to the laptop screen, so they don't stretch onto an external one.
+Runs as a user service, no sudo:
+
+```sh
+./rotate/install.sh
+```
+
+To hold the current rotation (reading in bed, say),
+`touch ~/.local/state/surface-rotate.lock`; delete it to rotate again.
+
+### Scan QR Code (optional)
+
+`qr-scan/` is a touch-friendly camera app for the rear camera, for use with
+the keyboard off: a full-size live preview, and when it reads a QR code it
+copies the text and shows big Open / Copy / Scan again buttons. Needs the
+rear camera working (linux-surface, or the section above).
+
+```sh
+./qr-scan/install.sh   # lists any packages to install first
+```
 
 ### Passwordless toggle (optional)
 

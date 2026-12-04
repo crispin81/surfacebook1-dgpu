@@ -1,0 +1,184 @@
+#!/usr/bin/env python3
+# Scan QR Code: a touch-friendly camera app for the Surface Book's rear
+# camera. It shows the camera full size, and when it reads a QR code it
+# copies the text and shows it with big Open / Copy / Scan again buttons.
+# (zbarcam can't take the camera's formats, so frames come from libcamera
+# through GStreamer: one branch draws the preview, the other goes to zbar.)
+import os
+import subprocess
+import sys
+
+import gi
+import zbar
+
+gi.require_version("Gst", "1.0")
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+from gi.repository import Adw, Gdk, GLib, Gst, Gtk
+
+APP_ID = "io.github.crispin81.QrScan"
+CAMERA = os.environ.get("QR_CAMERA", r"\_SB_.PCI0.I2C3.CAMR")
+# GStreamer's parser drops one backslash, and the camera's name starts with one
+SOURCE = os.environ.get(
+    "QR_SOURCE", 'libcamerasrc camera-name="%s"' % CAMERA.replace("\\", "\\\\"))
+
+FLIP = os.environ.get("QR_FLIP", "horizontal-flip")
+
+CSS = b"""
+.big { min-height: 64px; min-width: 150px; font-size: 18pt; border-radius: 16px; }
+.hint { font-size: 16pt; padding: 12px 24px; border-radius: 16px;
+        background: alpha(black, 0.6); color: white; }
+.result { padding: 24px; border-radius: 20px; background: alpha(@window_bg_color, 0.95); }
+.result-text { font-size: 16pt; }
+"""
+
+
+class Scanner(Adw.ApplicationWindow):
+    def __init__(self, app):
+        super().__init__(application=app, title="Scan QR Code")
+        self.set_default_size(1100, 750)
+        self.found = None
+
+        self.picture = Gtk.Picture(content_fit=Gtk.ContentFit.COVER, hexpand=True, vexpand=True)
+        overlay = Gtk.Overlay(child=self.picture)
+
+        self.hint = Gtk.Label(label="Point the camera at a QR code", css_classes=["hint"],
+                              halign=Gtk.Align.CENTER, valign=Gtk.Align.END, margin_bottom=32)
+        overlay.add_overlay(self.hint)
+
+        self.text = Gtk.Label(wrap=True, selectable=True, max_width_chars=50,
+                              css_classes=["result-text"], justify=Gtk.Justification.CENTER)
+        self.open_btn = Gtk.Button(label="Open", css_classes=["big", "suggested-action"])
+        self.open_btn.connect("clicked", self.on_open)
+        copy_btn = Gtk.Button(label="Copy", css_classes=["big"])
+        copy_btn.connect("clicked", lambda *_: self.copy())
+        again_btn = Gtk.Button(label="Scan again", css_classes=["big"])
+        again_btn.connect("clicked", self.on_again)
+        buttons = Gtk.Box(spacing=16, halign=Gtk.Align.CENTER)
+        for b in (self.open_btn, copy_btn, again_btn):
+            buttons.append(b)
+        self.result = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=20,
+                              css_classes=["result"], halign=Gtk.Align.CENTER,
+                              valign=Gtk.Align.CENTER, margin_start=24, margin_end=24, visible=False)
+        self.result.append(Gtk.Label(label="QR code (copied)", css_classes=["title-2"]))
+        self.result.append(self.text)
+        self.result.append(buttons)
+        overlay.add_overlay(self.result)
+
+        close_btn = Gtk.Button(label="Close", css_classes=["big"])
+        close_btn.connect("clicked", lambda *_: self.close())
+        header = Adw.HeaderBar()
+        header.pack_end(close_btn)
+        view = Adw.ToolbarView(content=overlay)
+        view.add_top_bar(header)
+        self.set_content(view)
+
+        self.scanner = zbar.ImageScanner()
+        self.scanner.parse_config("enable")
+        self.pipeline = Gst.parse_launch(
+            # The rear sensor's picture comes out mirrored: flip it for both the
+            # preview and zbar (which can't read a mirrored code)
+            f"{SOURCE} ! video/x-raw,width=1280,height=720 ! videoflip method={FLIP} ! tee name=t "
+            "t. ! queue leaky=downstream max-size-buffers=1 ! videorate drop-only=true ! "
+            "video/x-raw,framerate=15/1 ! videoconvert ! video/x-raw,format=RGBx ! "
+            "appsink name=view emit-signals=true max-buffers=1 drop=true sync=false "
+            "t. ! queue leaky=downstream max-size-buffers=1 ! videorate drop-only=true ! "
+            "video/x-raw,framerate=6/1 ! videoconvert ! video/x-raw,format=GRAY8 ! "
+            "appsink name=scan emit-signals=true max-buffers=1 drop=true sync=false"
+        )
+        self.pipeline.get_by_name("view").connect("new-sample", self.on_view)
+        self.pipeline.get_by_name("scan").connect("new-sample", self.on_scan)
+        bus = self.pipeline.get_bus()
+        bus.add_signal_watch()
+        bus.connect("message::error", self.on_error)
+        self.connect("close-request", self.on_close)
+        self.pipeline.set_state(Gst.State.PLAYING)
+
+    @staticmethod
+    def frame(sink):
+        sample = sink.emit("pull-sample")
+        s = sample.get_caps().get_structure(0)
+        buf = sample.get_buffer()
+        ok, info = buf.map(Gst.MapFlags.READ)
+        if not ok:
+            return None
+        try:
+            return s.get_value("width"), s.get_value("height"), bytes(info.data)
+        finally:
+            buf.unmap(info)
+
+    def on_view(self, sink):
+        f = self.frame(sink)
+        if f:
+            GLib.idle_add(self.show_frame, *f)
+        return Gst.FlowReturn.OK
+
+    def show_frame(self, w, h, data):
+        if self.found is None:
+            self.picture.set_paintable(Gdk.MemoryTexture.new(
+                w, h, Gdk.MemoryFormat.R8G8B8X8, GLib.Bytes.new(data), len(data) // h))
+        return False
+
+    def on_scan(self, sink):
+        if self.found is not None:
+            return Gst.FlowReturn.OK
+        f = self.frame(sink)
+        if f:
+            w, h, data = f
+            stride = len(data) // h
+            if stride != w:
+                data = b"".join(data[r * stride:r * stride + w] for r in range(h))
+            image = zbar.Image(w, h, "Y800", data)
+            self.scanner.scan(image)
+            for symbol in image:
+                GLib.idle_add(self.show_result, symbol.data)
+                break
+        return Gst.FlowReturn.OK
+
+    def show_result(self, text):
+        if self.found is not None:
+            return False
+        self.found = text
+        print(text, flush=True)
+        self.copy()
+        self.text.set_label(text)
+        self.open_btn.set_visible(text.startswith(("http://", "https://")))
+        self.hint.set_visible(False)
+        self.result.set_visible(True)
+        return False
+
+    def copy(self):
+        if self.found:
+            subprocess.run(["wl-copy", "--", self.found], check=False)
+
+    def on_open(self, *_):
+        subprocess.Popen(["xdg-open", self.found], start_new_session=True)
+        self.close()
+
+    def on_again(self, *_):
+        self.found = None
+        self.result.set_visible(False)
+        self.hint.set_visible(True)
+
+    def on_error(self, bus, msg):
+        err, _ = msg.parse_error()
+        print(f"qr-scan: {err.message}", file=sys.stderr)
+        self.hint.set_label("Can't open the rear camera")
+
+    def on_close(self, *_):
+        self.pipeline.set_state(Gst.State.NULL)
+        return False
+
+
+def on_activate(app):
+    provider = Gtk.CssProvider()
+    provider.load_from_data(CSS)
+    Gtk.StyleContext.add_provider_for_display(
+        Gdk.Display.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+    (app.get_active_window() or Scanner(app)).present()
+
+
+Gst.init(None)
+app = Adw.Application(application_id=APP_ID)
+app.connect("activate", on_activate)
+sys.exit(app.run(sys.argv[:1]))

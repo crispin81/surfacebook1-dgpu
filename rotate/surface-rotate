@@ -1,0 +1,61 @@
+#!/bin/bash
+# Auto-rotate the Surface Book screen (eDP-1) with its touchscreen and pen,
+# on the keyboard base or off it. The accelerometer (HID sensor hub accel_3d)
+# is in the screen half, so it works either way. Reads it twice a second with
+# shell builtins only, and rotates once the same way up has held for a second.
+# Lying flat (or close to it) keeps the current rotation.
+# Lock rotation: touch ~/.local/state/surface-rotate.lock (rm to unlock).
+
+OUTPUT=eDP-1
+LOCK=$HOME/.local/state/surface-rotate.lock
+TILT=550 # raw units, ~1000 = 1g: about 35 degrees off flat
+
+dev=
+for d in /sys/bus/iio/devices/iio:device*; do
+  [[ $(<"$d/name") == accel_3d ]] && dev=$d && break
+done
+[[ $dev ]] || { echo "No accel_3d sensor found" >&2; exit 1; }
+
+# Upright on the base reads y = -1g. Hyprland transforms: 0 normal,
+# 1 = 90°, 2 = 180°, 3 = 270°.
+orientation() {
+  local x y ax ay
+  read -r x <"$dev/in_accel_x_raw" || return 1
+  read -r y <"$dev/in_accel_y_raw" || return 1
+  ax=${x#-} ay=${y#-}
+  if ((ay >= ax && ay > TILT)); then
+    ((y < 0)) && echo 0 || echo 2
+  elif ((ax > ay && ax > TILT)); then
+    ((x > 0)) && echo 1 || echo 3
+  fi
+}
+
+apply() {
+  local t=$1 mode
+  # Keep the screen's own mode, position and scale; only the rotation changes
+  mode=$(hyprctl monitors -j | jq -r --arg o "$OUTPUT" \
+    '.[] | select(.name == $o) | "\(.width)x\(.height)@\(.refreshRate)|\(.x)x\(.y)|\(.scale)"')
+  [[ $mode ]] || return
+  IFS='|' read -r res pos scale <<<"$mode"
+  hyprctl eval "hl.monitor({ output = \"$OUTPUT\", mode = \"$res\", position = \"$pos\", scale = $scale, transform = $t })
+hl.config({ input = { touchdevice = { output = \"$OUTPUT\", transform = $t }, tablet = { output = \"$OUTPUT\", transform = $t } } })" >/dev/null
+}
+
+current() {
+  hyprctl monitors -j | jq -r --arg o "$OUTPUT" '.[] | select(.name == $o) | .transform'
+}
+
+want=0 last= n=0
+while sleep 0.5; do
+  [[ -e $LOCK ]] && continue
+  o=$(orientation) || continue
+  if [[ $o && $o == "$last" ]]; then
+    ((++n == 2)) && [[ $o != "$want" ]] && want=$o && apply "$want"
+  else
+    last=$o n=0
+  fi
+  # A Hyprland reload puts the screen back upright: check every 5 s
+  if ((++tick % 10 == 0)) && [[ $want != 0 ]] && [[ $(current) != "$want" ]]; then
+    apply "$want"
+  fi
+done
