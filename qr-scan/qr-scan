@@ -139,6 +139,9 @@ class Scanner(Adw.ApplicationWindow):
         if self.found is not None:
             return False
         self.found = text
+        # Stop the camera while the result is up: no need to keep it (and the
+        # battery) busy, and the link is often opened straight away
+        self.pipeline.set_state(Gst.State.NULL)
         print(text, flush=True)
         self.copy()
         self.text.set_label(text)
@@ -159,6 +162,7 @@ class Scanner(Adw.ApplicationWindow):
         self.found = None
         self.result.set_visible(False)
         self.hint.set_visible(True)
+        self.pipeline.set_state(Gst.State.PLAYING)
 
     def on_error(self, bus, msg):
         err, _ = msg.parse_error()
