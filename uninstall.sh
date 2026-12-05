@@ -23,12 +23,14 @@ if [[ -f /etc/limine-entry-tool.d/surface-iommu.conf ]]; then
   rm -f /etc/limine-entry-tool.d/surface-iommu.conf
   limine-update
 fi
-# Auto-rotation and Scan QR Code, installed per user (rotate/, qr-scan/)
+# Auto-rotation, Scan QR Code and the on-screen keyboard, installed per user
+# (rotate/, qr-scan/, osk/)
 if [[ ${SUDO_USER-} ]]; then
-  systemctl --user -M "$SUDO_USER@" disable --now surface-rotate.service 2>/dev/null
+  systemctl --user -M "$SUDO_USER@" disable --now surface-rotate.service surface-osk.service 2>/dev/null
   home=$(getent passwd "$SUDO_USER" | cut -d: -f6)
   rm -f "$home/.local/bin/surface-rotate" "$home/.config/systemd/user/surface-rotate.service" \
-    "$home/.local/bin/qr-scan" "$home/.local/share/applications/io.github.crispin81.QrScan.desktop"
+    "$home/.local/bin/qr-scan" "$home/.local/share/applications/io.github.crispin81.QrScan.desktop" \
+    "$home/.local/bin/surface-osk" "$home/.config/systemd/user/surface-osk.service"
 fi
 modprobe -r surfacebook1_dgpu_switch 2>/dev/null
 for v in $(dkms status surfacebook1-dgpu 2>/dev/null | sed -n 's|^surfacebook1-dgpu/\([^,]*\),.*|\1|p' | sort -u); do

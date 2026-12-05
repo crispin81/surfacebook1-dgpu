@@ -14,7 +14,8 @@ linux-surface kernel**.
   video calls (see [below](#front-camera-as-a-webcam-optional)).
 - Optional: **touchscreen, Surface Pen and rear camera** without the
   linux-surface kernel, **auto-rotation** on the base or off it, and a touch
-  **QR code scanner** for the rear camera.
+  **QR code scanner** for the rear camera, and an **on-screen keyboard** that
+  pops up in tablet mode.
 
 > **Experimental.** This pokes firmware methods and PCIe root port registers.
 > It works reliably on the machine it was developed on, but during
@@ -258,6 +259,22 @@ rear camera working (linux-surface, or the section above).
 
 ```sh
 ./qr-scan/install.sh   # lists any packages to install first
+```
+
+### On-screen keyboard in tablet mode (optional, Hyprland)
+
+`osk/` runs [squeekboard](https://gitlab.gnome.org/World/Phosh/squeekboard)
+while the keyboard base is off: it pops up on its own when you tap a text
+field and hides when you leave it. With the base on, it's off. Only one input
+method can be connected to Hyprland at a time, so it takes turns with
+Omarchy's fcitx5 (used for Compose-key sequences), which is back as soon as
+the base is. It also turns on Wayland IME in Brave/Chromium (in
+`~/.config/*-flags.conf`), which they need to report text fields; restart the
+browser after installing.
+
+```sh
+sudo pacman -S squeekboard
+./osk/install.sh
 ```
 
 ### Passwordless toggle (optional)

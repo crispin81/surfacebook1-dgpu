@@ -1,0 +1,45 @@
+#!/bin/bash
+# On-screen keyboard in tablet mode: while the keyboard base is off, run
+# squeekboard, which pops up by itself when you tap a text field and hides
+# when you leave it. With the base on, put Omarchy's fcitx5 back. Only one
+# input method can hold Hyprland's input-method slot, so they take turns.
+# Base attached = the Surface keyboard (USB 045e:07cd) is present.
+
+docked() {
+  for d in /sys/bus/usb/devices/*; do
+    [[ $(cat "$d/idVendor" 2>/dev/null) == 045e && $(cat "$d/idProduct" 2>/dev/null) == 07cd ]] && return 0
+  done
+  return 1
+}
+
+state=
+apply() {
+  local now
+  docked && now=docked || now=tablet
+  [[ $now == "$state" ]] && return
+  state=$now
+  if [[ $state == tablet ]]; then
+    systemctl --user stop omarchy-fcitx5.service 2>/dev/null
+    systemctl --user is-active -q surface-squeekboard ||
+      systemd-run --user -q --unit=surface-squeekboard --collect squeekboard
+    logger -t surface-osk "base off: on-screen keyboard on"
+  else
+    systemctl --user stop surface-squeekboard 2>/dev/null
+    systemctl --user start omarchy-fcitx5.service 2>/dev/null
+    logger -t surface-osk "base on: on-screen keyboard off"
+  fi
+}
+
+stop() {
+  systemctl --user stop surface-squeekboard 2>/dev/null
+  systemctl --user start omarchy-fcitx5.service 2>/dev/null
+  exit 0
+}
+trap stop TERM INT
+
+apply
+udevadm monitor --udev --subsystem-match=usb | while read -r line; do
+  [[ $line == *" add "* || $line == *" remove "* ]] || continue
+  sleep 1
+  apply
+done
