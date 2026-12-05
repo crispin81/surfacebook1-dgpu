@@ -1,0 +1,11 @@
+[Unit]
+Description=Lower the CPU power limits while the Surface Book base is off
+ConditionPathExists=/sys/class/powercap/intel-rapl:0
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/sb1-tablet-power
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

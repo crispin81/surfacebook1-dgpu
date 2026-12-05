@@ -76,7 +76,7 @@ dgpu off
 `install.sh` builds the module with DKMS (rebuilt automatically on kernel
 updates) and installs `/usr/local/bin/dgpu`,
 `/usr/local/sbin/dgpu-detach-watch` and its systemd unit, and enables
-`sb1-dock-thermal` (see below).
+`sb1-dock-thermal` and `sb1-tablet-power` (see below).
 `./uninstall.sh` removes everything.
 
 If you already have older dGPU scripts or services (e.g. something that
@@ -155,6 +155,26 @@ all the time instead:
 ```sh
 sudo systemctl disable --now sb1-dock-thermal   # thermald starts again
 journalctl -t sb1-dock-thermal                  # each switch is logged
+```
+
+### Lower CPU power limits with the base off
+
+With the base off, everything runs from the clipboard's own small battery
+(about 18 Wh). The firmware still lets the CPU burst to 25 W, as it does
+with the base on, and Linux has nothing like Windows' Surface driver to lower
+that on detach. Starting a video stream in tablet mode once cut the power
+outright, with nothing in the logs, which looks like that battery's voltage
+collapsing under the load.
+
+`sb1-tablet-power` lowers the limits to 10 W sustained and 15 W bursts while
+the keyboard base is off, and puts the firmware's limits back as soon as it's
+on again. The base counts as on while its keyboard (USB `045e:07cd`) is
+present. Light use and hardware-decoded video are unaffected; heavy CPU work
+is slower in tablet mode.
+
+```sh
+journalctl -t sb1-tablet-power                  # each switch is logged
+sudo systemctl disable --now sb1-tablet-power   # firmware limits always
 ```
 
 ### Front camera as a webcam (optional)

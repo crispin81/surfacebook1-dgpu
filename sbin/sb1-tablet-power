@@ -1,0 +1,50 @@
+#!/bin/bash
+# Lower the CPU's power limits while the keyboard base is off, so the
+# clipboard's small battery (BAT1, ~18 Wh) isn't asked for the 25 W bursts
+# the firmware allows with the base on. A hard power-off seconds after
+# starting a video stream in tablet mode (5 Dec 2026, no log, no shutdown)
+# looked like that battery's voltage collapsing. Windows' Surface driver
+# lowers the limits on detach; Linux has nothing that does.
+# Base on = the Surface keyboard (USB 045e:07cd) is present. Checked every
+# 2 s, and the limits re-applied if anything (thermald) raised them.
+# The base-on limits are the firmware's, read at start; restored on exit.
+RAPL=/sys/class/powercap/intel-rapl:0
+TABLET_PL1=10000000 # sustained, uW
+TABLET_PL2=15000000 # bursts, uW
+
+docked_pl1=$(<$RAPL/constraint_0_power_limit_uw)
+docked_pl2=$(<$RAPL/constraint_1_power_limit_uw)
+# If started detached, don't take our own tablet limits for the firmware's
+((docked_pl1 > TABLET_PL1)) || docked_pl1=15000000
+((docked_pl2 > TABLET_PL2)) || docked_pl2=25000000
+
+docked() {
+  local d
+  for d in /sys/bus/usb/devices/*; do
+    [[ $(<"$d/idVendor") == 045e && $(<"$d/idProduct") == 07cd ]] 2>/dev/null && return 0
+  done
+  return 1
+}
+
+set_limits() {
+  [[ $(<$RAPL/constraint_0_power_limit_uw) == "$1" ]] || echo "$1" >$RAPL/constraint_0_power_limit_uw
+  [[ $(<$RAPL/constraint_1_power_limit_uw) == "$2" ]] || echo "$2" >$RAPL/constraint_1_power_limit_uw
+}
+
+trap 'set_limits $docked_pl1 $docked_pl2; exit 0' TERM INT
+
+state=
+while :; do
+  if docked 2>/dev/null; then now=docked; else now=tablet; fi
+  if [[ $now == tablet ]]; then
+    set_limits $TABLET_PL1 $TABLET_PL2
+  else
+    set_limits $docked_pl1 $docked_pl2
+  fi
+  if [[ $now != "$state" ]]; then
+    state=$now
+    logger -t sb1-tablet-power "$state: CPU limits $(($(<$RAPL/constraint_0_power_limit_uw) / 1000000)) W sustained, $(($(<$RAPL/constraint_1_power_limit_uw) / 1000000)) W bursts"
+  fi
+  sleep 2 &
+  wait $!
+done

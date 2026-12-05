@@ -8,6 +8,8 @@ systemctl stop dgpu-detach-watch.service 2>/dev/null
 systemctl disable --now sb1-dock-thermal.service 2>/dev/null
 rm -f /usr/local/bin/dgpu /usr/local/sbin/dgpu-detach-watch /etc/systemd/system/dgpu-detach-watch.service
 rm -f /usr/local/sbin/sb1-dock-thermal /etc/systemd/system/sb1-dock-thermal.service
+systemctl disable --now sb1-tablet-power.service 2>/dev/null
+rm -f /usr/local/sbin/sb1-tablet-power /etc/systemd/system/sb1-tablet-power.service
 systemctl disable --now surface-webcam.service 2>/dev/null
 rm -f /etc/systemd/system/surface-webcam.service /etc/modprobe.d/surface-webcam.conf \
   /etc/modules-load.d/surface-webcam.conf
