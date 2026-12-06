@@ -14,6 +14,13 @@
 #    discharging at all means the base stopped powering it. A real unplug
 #    looks the same for about a second (BAT2 reports Charging a little
 #    after BAT1 switches), so this one must hold for longer.
+#  - on the dock or charger with both batteries full: they both report
+#    Discharging at a fraction of a W, and the mains feeds the load, so the
+#    ratio means nothing. Powering the dGPU up briefly drew 4.2W from BAT1
+#    and 1.4W from BAT2 (6 Dec 2026), which the ratio took for a detach.
+#    Latched open, the base runs from the mains and BAT2 stays near idle
+#    while BAT1 carries the clipboard: so BAT1 discharging with BAT2 under
+#    0.7W, held for 3s.
 #  - the base battery may stop reporting a status at all.
 # power_now is unsigned, so BAT1 must also report Discharging: plugging the
 # charger in charges it at a similar rate. Exits once the dGPU is gone.
@@ -21,6 +28,7 @@
 GPU=/sys/bus/pci/devices/0000:01:00.0
 PS=/sys/class/power_supply
 BAT1_MIN_UW=1500000
+BAT2_IDLE_UW=700000
 
 # Notify every logged-in user with a session bus.
 notify() {
@@ -40,6 +48,7 @@ while [[ -e $GPU ]]; do
   bat2=$(cat $PS/BAT2/power_now 2>/dev/null || echo 0)
   bat1_status=$(cat $PS/BAT1/status 2>/dev/null)
   bat2_status=$(cat $PS/BAT2/status 2>/dev/null)
+  ac=$(cat $PS/ADP1/online 2>/dev/null)
 
   # Samples in a row (0.5s apart) each reason needs
   reason= need=2
@@ -49,6 +58,11 @@ while [[ -e $GPU ]]; do
     if [[ $bat2_status != Discharging ]]; then
       reason="screen battery discharging while the base charges (BAT1=${bat1}uW)"
       need=3
+    elif [[ $ac == 1 ]]; then
+      if (( bat2 < BAT2_IDLE_UW )); then
+        reason="screen battery discharging on mains power, base battery idle (BAT1=${bat1}uW BAT2=${bat2}uW)"
+        need=6
+      fi
     elif (( bat1 >= 2 * bat2 )); then
       reason="screen battery carrying the load (BAT1=${bat1}uW BAT2=${bat2}uW)"
     fi
