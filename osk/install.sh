@@ -5,8 +5,9 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 [[ $EUID -ne 0 ]] || { echo "Run this as your own user, not root." >&2; exit 1; }
-pacman -Q squeekboard >/dev/null 2>&1 || {
-  echo "Install squeekboard first: sudo pacman -S squeekboard" >&2
+for pkg in squeekboard socat jq; do pacman -Q $pkg >/dev/null 2>&1 || missing=1; done
+[[ -z ${missing-} ]] || {
+  echo "Install these first: sudo pacman -S --needed squeekboard socat jq" >&2
   exit 1
 }
 
@@ -25,6 +26,7 @@ for f in "$HOME/.config/brave-flags.conf" "$HOME/.config/chromium-flags.conf"; d
 done
 
 install -Dm755 surface-osk "$HOME/.local/bin/surface-osk"
+install -Dm755 surface-osk-toggle "$HOME/.local/bin/surface-osk-toggle"
 install -Dm644 surface-osk.service "$HOME/.config/systemd/user/surface-osk.service"
 systemctl --user daemon-reload
 systemctl --user enable surface-osk.service >/dev/null 2>&1

@@ -30,7 +30,8 @@ if [[ ${SUDO_USER-} ]]; then
   home=$(getent passwd "$SUDO_USER" | cut -d: -f6)
   rm -f "$home/.local/bin/surface-rotate" "$home/.config/systemd/user/surface-rotate.service" \
     "$home/.local/bin/qr-scan" "$home/.local/share/applications/io.github.crispin81.QrScan.desktop" \
-    "$home/.local/bin/surface-osk" "$home/.config/systemd/user/surface-osk.service"
+    "$home/.local/bin/surface-osk" "$home/.local/bin/surface-osk-toggle" \
+    "$home/.config/systemd/user/surface-osk.service"
 fi
 modprobe -r surfacebook1_dgpu_switch 2>/dev/null
 for v in $(dkms status surfacebook1-dgpu 2>/dev/null | sed -n 's|^surfacebook1-dgpu/\([^,]*\),.*|\1|p' | sort -u); do

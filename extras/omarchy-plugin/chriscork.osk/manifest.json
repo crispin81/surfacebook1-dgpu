@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "chriscork.osk",
+  "name": "Surface Book on-screen keyboard",
+  "version": "1.0.0",
+  "author": "Chris Cork",
+  "license": "GPL-2.0-or-later",
+  "description": "Show or hide the on-screen keyboard from the bar; scroll on it to resize the keyboard.",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "On-screen keyboard",
+    "description": "Show or hide the on-screen keyboard (scroll to resize it).",
+    "category": "System",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}

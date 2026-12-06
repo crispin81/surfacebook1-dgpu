@@ -1,0 +1,67 @@
+#!/bin/bash
+# Show or hide the on-screen keyboard by hand (the bar button runs this).
+#   surface-osk-toggle            show it if hidden, hide it if shown
+#   surface-osk-toggle status     print "shown", "hidden" or "off"
+#   surface-osk-toggle bigger|smaller   resize it (0.5x to 2x)
+# With the base on, showing it swaps fcitx5 out for squeekboard, and hiding
+# it swaps them back. In tablet mode surface-osk keeps squeekboard running.
+set -u
+OSK=(sm.puri.OSK0 /sm/puri/OSK0 sm.puri.OSK0)
+
+docked() {
+  for d in /sys/bus/usb/devices/*; do
+    [[ $(cat "$d/idVendor" 2>/dev/null) == 045e && $(cat "$d/idProduct" 2>/dev/null) == 07cd ]] && return 0
+  done
+  return 1
+}
+
+visible() {
+  [[ $(busctl --user get-property "${OSK[@]}" Visible 2>/dev/null) == "b true" ]]
+}
+
+resize() {
+  local key o
+  o=$(hyprctl monitors -j | jq -r '.[] | select(.name == "eDP-1") | .transform')
+  ((o % 2)) && key=scale-in-vertical-screen-orientation || key=scale-in-horizontal-screen-orientation
+  local now new
+  now=$(gsettings get sm.puri.Squeekboard $key)
+  new=$(awk -v n="$now" -v d="$1" 'BEGIN { n += d; if (n < 0.5) n = 0.5; if (n > 2) n = 2; printf "%.1f", n }')
+  gsettings set sm.puri.Squeekboard $key "$new"
+  # It takes the new size the next time it's shown
+  if visible; then
+    busctl --user call "${OSK[@]}" SetVisible b false
+    busctl --user call "${OSK[@]}" SetVisible b true
+  fi
+}
+
+case ${1:-toggle} in
+status)
+  if ! systemctl --user is-active -q surface-squeekboard; then echo off
+  elif visible; then echo shown
+  else echo hidden; fi
+  ;;
+bigger) resize 0.1 ;;
+smaller) resize -0.1 ;;
+toggle)
+  if ! systemctl --user is-active -q surface-squeekboard; then
+    systemctl --user stop omarchy-fcitx5.service 2>/dev/null
+    systemd-run --user -q --unit=surface-squeekboard --collect squeekboard
+    for _ in $(seq 30); do
+      busctl --user call "${OSK[@]}" SetVisible b true 2>/dev/null && exit 0
+      sleep 0.1
+    done
+  elif visible; then
+    busctl --user call "${OSK[@]}" SetVisible b false
+    if docked; then
+      systemctl --user stop surface-squeekboard
+      systemctl --user start omarchy-fcitx5.service
+    fi
+  else
+    busctl --user call "${OSK[@]}" SetVisible b true
+  fi
+  ;;
+*)
+  echo "Usage: surface-osk-toggle [toggle|status|bigger|smaller]" >&2
+  exit 1
+  ;;
+esac

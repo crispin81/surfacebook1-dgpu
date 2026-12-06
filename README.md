@@ -272,9 +272,24 @@ the base is. It also turns on Wayland IME in Brave/Chromium (in
 `~/.config/*-flags.conf`), which they need to report text fields; restart the
 browser after installing.
 
+Terminals ask for text input all the time, so while one is focused the
+keyboard doesn't pop up on its own. Show or hide it by hand with
+`surface-osk-toggle` (`status`, `bigger` and `smaller` too; the size goes from
+0.5x to 2x, separately for landscape and portrait). With the base on, showing
+it swaps fcitx5 out until you hide it again.
+
 ```sh
-sudo pacman -S squeekboard
+sudo pacman -S --needed squeekboard socat jq
 ./osk/install.sh
+```
+
+For a bar button that shows and hides it (scroll on it to resize the
+keyboard), with the Omarchy shell:
+
+```sh
+cp -r extras/omarchy-plugin/chriscork.osk ~/.config/omarchy/plugins/
+omarchy-shell shell rescanPlugins
+omarchy plugin enable chriscork.osk right
 ```
 
 ### Passwordless toggle (optional)

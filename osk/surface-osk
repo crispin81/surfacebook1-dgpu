@@ -4,6 +4,14 @@
 # when you leave it. With the base on, put Omarchy's fcitx5 back. Only one
 # input method can hold Hyprland's input-method slot, so they take turns.
 # Base attached = the Surface keyboard (USB 045e:07cd) is present.
+#
+# Terminals ask for text input all the time, not only when you tap
+# somewhere, so while one is focused the keyboard doesn't pop up on its own
+# (squeekboard's a11y setting is turned off); surface-osk-toggle (the bar
+# button) shows it there.
+
+A11Y="org.gnome.desktop.a11y.applications screen-keyboard-enabled"
+TERMINALS='^(com\.mitchellh\.ghostty|Alacritty|kitty|foot|org\.omarchy\..*)$'
 
 docked() {
   for d in /sys/bus/usb/devices/*; do
@@ -30,12 +38,29 @@ apply() {
   fi
 }
 
+# Pop up on its own everywhere except in terminals
+follow_focus() {
+  local sock=$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/.socket2.sock
+  socat -u "UNIX-CONNECT:$sock" - | while IFS= read -r ev; do
+    [[ $ev == activewindow\>\>* ]] || continue
+    class=${ev#activewindow>>}
+    class=${class%%,*}
+    if [[ $class =~ $TERMINALS ]]; then auto=false; else auto=true; fi
+    [[ $(gsettings get $A11Y) == "$auto" ]] || gsettings set $A11Y $auto
+  done
+}
+
 stop() {
+  kill "$follower" 2>/dev/null
+  gsettings set $A11Y true
   systemctl --user stop surface-squeekboard 2>/dev/null
   systemctl --user start omarchy-fcitx5.service 2>/dev/null
   exit 0
 }
 trap stop TERM INT
+
+follow_focus &
+follower=$!
 
 apply
 udevadm monitor --udev --subsystem-match=usb | while read -r line; do
