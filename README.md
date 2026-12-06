@@ -144,10 +144,9 @@ video for 20 minutes, the clipboard reaches them and thermald cuts the CPU's
 power, even with the base attached and the machine sitting on a desk.
 
 `sb1-dock-thermal` stops thermald while the base is attached and starts it
-again when the latch opens, using the same battery test as
-`dgpu-detach-watch`. It switches the limits back on after 2 seconds and off
-only after 10 seconds of looking docked. Stopping the service starts thermald
-again. The CPU's own throttling near its maximum temperature still applies
+again when it comes off, going by whether the base's keyboard (USB
+`045e:07cd`) is present, within 2 seconds either way. Stopping the service
+starts thermald again. The CPU's own throttling near its maximum temperature still applies
 when thermald is off.
 
 `install.sh` enables it, so it runs from boot. To keep the firmware limits
